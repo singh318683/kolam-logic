@@ -6,7 +6,10 @@ export interface Stats {
 }
 
 export interface DailyResult {
+  /** Elapsed solve time in ms. */
   ms: number
+  /** Time remaining on the countdown when solved, in ms. */
+  leftMs?: number
   path: number[]
 }
 

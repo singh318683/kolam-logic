@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Board from './Board'
 import { NOTES } from './notes'
-import { LEVELS, WEEKDAYS, generate, validate, type Puzzle } from './puzzle'
+import { LEVELS, TIME_LIMITS, WEEKDAYS, generate, validate, type Puzzle } from './puzzle'
 import { addDays, dateKey, loadDaily, loadStats, markSeen, puzzleNumber, recordDaily, seen, type Stats } from './storage'
 
 type Mode = 'daily' | 'practice'
@@ -11,7 +11,7 @@ const SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 const ORDER = [1, 2, 3, 4, 5, 6, 0] // Monday first
 
 function fmt(ms: number): string {
-  const s = Math.floor(ms / 1000)
+  const s = Math.ceil(ms / 1000 - 1e-9)
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
@@ -197,23 +197,42 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
   const saved = useMemo(() => (kind === 'daily' ? loadDaily(todayKey) : null), [kind, todayKey])
   const [path, setPath] = useState<number[]>(saved ? saved.path : [puzzle.start])
   const [solved, setSolved] = useState(!!saved)
-  const [ms, setMs] = useState(saved ? saved.ms : 0)
+  const limitMs = TIME_LIMITS[puzzle.weekday] * 1000
+  // Remaining time in ms. Saved solves also store elapsed time; convert it so older results still read sensibly.
+  const [left, setLeft] = useState(() => (saved ? (saved.leftMs ?? Math.max(0, limitMs - saved.ms)) : limitMs))
+  const [timeUp, setTimeUp] = useState(false)
+  const [peek, setPeek] = useState(false) // lets the player look at the board on the time's up screen
   const [msg, setMsg] = useState('')
   const [bad, setBad] = useState(-1)
   const [running, setRunning] = useState(false)
   const startRef = useRef<number | null>(null)
 
   useEffect(() => {
-    if (!running || solved) return
-    const id = window.setInterval(() => {
-      if (startRef.current !== null) setMs(performance.now() - startRef.current)
-    }, 250)
-    return () => window.clearInterval(id)
-  }, [running, solved])
+    if (!running || solved || timeUp) return
+    const tick = () => {
+      if (startRef.current === null) return
+      const remaining = Math.max(0, limitMs - (performance.now() - startRef.current))
+      setLeft(remaining)
+      if (remaining <= 0) {
+        setTimeUp(true)
+        setRunning(false)
+      }
+    }
+    const id = window.setInterval(tick, 200)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [running, solved, timeUp, limitMs])
+
+  const remainingNow = () =>
+    startRef.current === null ? limitMs : Math.max(0, limitMs - (performance.now() - startRef.current))
 
   const noteIndex = useMemo(() => (kind === 'daily' ? num : Math.floor(Math.random() * NOTES.length)) % NOTES.length, [kind, num])
 
   const onChange = (np: number[]) => {
+    if (timeUp || remainingNow() <= 0) return
     if (startRef.current === null && np.length > 1) {
       startRef.current = performance.now()
       setRunning(true)
@@ -221,12 +240,13 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
     setPath(np)
     const v = validate(puzzle, np)
     if (v === 'ok') {
-      const final = startRef.current === null ? 0 : performance.now() - startRef.current
-      setMs(final)
+      const elapsed = startRef.current === null ? 0 : performance.now() - startRef.current
+      const remaining = remainingNow()
+      setLeft(remaining)
       setSolved(true)
       setMsg('')
       setRunning(false)
-      if (kind === 'daily') onStats(recordDaily(todayKey, yesterdayKey, { ms: final, path: np }))
+      if (kind === 'daily' && remaining > 0) onStats(recordDaily(todayKey, yesterdayKey, { ms: elapsed, leftMs: remaining, path: np }))
     } else if (v === 'hints') {
       setMsg('Every dot is filled, but your line must also follow the golden segments. Rewind and try again.')
     } else {
@@ -242,14 +262,16 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
   }
 
   const undo = () => {
-    if (solved || path.length <= 1) return
+    if (solved || timeUp || path.length <= 1) return
     onChange(path.slice(0, -1))
   }
   const reset = () => {
     if (solved) return
     startRef.current = null
     setRunning(false)
-    setMs(0)
+    setTimeUp(false)
+    setPeek(false)
+    setLeft(limitMs)
     setMsg('')
     setPath([puzzle.start])
   }
@@ -258,8 +280,8 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
   const shareText = () => {
     const url = window.location.origin + window.location.pathname
     return kind === 'daily'
-      ? `Kolam Logic #${num} · ${dayName} · ${fmt(ms)} 🪷 ${url}`
-      : `Kolam Logic · Practice (${dayName} level) · ${fmt(ms)} 🪷 ${url}`
+      ? `Kolam Logic #${num} · ${dayName} · ${fmt(left)} left 🪷 ${url}`
+      : `Kolam Logic · Practice (${dayName} level) · ${fmt(left)} left 🪷 ${url}`
   }
   const share = async () => {
     const ok = await copyText(shareText())
@@ -271,17 +293,50 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
   return (
     <main className="game">
       <div className="status">
-        <span className="timer" aria-label="Timer">⏱ {fmt(ms)}</span>
+        <span
+          className={'timer' + (running && !solved && !timeUp && left <= 10000 ? ' urgent' : '') + (timeUp ? ' out' : '')}
+          aria-label="Time remaining"
+          role="timer"
+        >
+          ⏳ {fmt(left)}
+        </span>
         <span className="progress">
           {path.length} / {puzzle.total} dots
         </span>
       </div>
 
       <div className={'board-card' + (solved ? ' won' : '')}>
-        <Board puzzle={puzzle} path={path} solved={solved} bad={bad} onChange={onChange} onBad={onBad} />
+        <Board puzzle={puzzle} path={path} solved={solved} locked={timeUp} bad={bad} onChange={onChange} onBad={onBad} />
+        {timeUp && !peek && (
+          <div className="timesup" role="alertdialog" aria-label="Time's up">
+            <div className="timesup-box">
+              <h2>⏳ Time's up</h2>
+              <p>
+                You connected {path.length} of {puzzle.total} dots.
+              </p>
+              <div className="controls">
+                <button className="primary" onClick={reset}>
+                  Retry
+                </button>
+                <button className="ghost" onClick={() => setPeek(true)}>
+                  See the board
+                </button>
+              </div>
+              {kind === 'daily' && <p className="small">Your streak only counts when you solve today's puzzle before time runs out.</p>}
+            </div>
+          </div>
+        )}
       </div>
 
-      {!solved && (
+      {timeUp && peek && (
+        <div className="controls">
+          <button className="primary" onClick={reset}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {!solved && !timeUp && (
         <>
           <p className={'msg' + (msg ? ' show' : '')} role="status">
             {msg || (path.length <= 1 ? 'Start at the glowing dot and drag through every dot once.' : 'Keep going. Drag back to undo.')}
@@ -301,7 +356,7 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
         <section className="win">
           <h2>🪷 Kolam complete!</h2>
           <p className="result">
-            {kind === 'daily' ? `Kolam #${num}` : kind === 'preview' ? 'Preview' : 'Practice'} · {dayName} · <b>{fmt(ms)}</b>
+            {kind === 'daily' ? `Kolam #${num}` : kind === 'preview' ? 'Preview' : 'Practice'} · {dayName} · <b>Solved with {fmt(left)} left</b>
           </p>
           <div className="controls">
             <button className="primary" onClick={share}>
@@ -353,6 +408,9 @@ function HowTo({ onClose }: { onClose: () => void }) {
           </li>
           <li>
             Dots marked <span className="k x">✕</span> are blocked and are skipped.
+          </li>
+          <li>
+            <b>Beat the clock.</b> Each puzzle has a countdown: Monday 1:00, Tuesday 1:30, Wednesday and Thursday 2:00, Friday and Saturday 3:00, Sunday 5:00. It starts with your first move. Solve before it reaches 0:00.
           </li>
         </ol>
         <p>

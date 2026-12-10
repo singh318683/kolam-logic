@@ -194,3 +194,14 @@ export function stepPath(
   }
   return { path: [...path, cell], bad: -1 }
 }
+
+/** Countdown limits in seconds, by weekday (0 = Sunday). Practice uses the limit of its chosen level. */
+export const TIME_LIMITS: Record<number, number> = {
+  1: 60, // Monday
+  2: 90, // Tuesday
+  3: 120, // Wednesday
+  4: 120, // Thursday
+  5: 180, // Friday
+  6: 180, // Saturday
+  0: 300, // Sunday
+}

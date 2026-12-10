@@ -7,12 +7,15 @@ interface Props {
   puzzle: Puzzle
   path: number[]
   solved: boolean
+  /** Blocks input without showing the solved art (e.g. time's up). */
+  locked?: boolean
   bad: number
   onChange: (p: number[]) => void
   onBad: (cell: number) => void
 }
 
-export default function Board({ puzzle, path, solved, bad, onChange, onBad }: Props) {
+export default function Board({ puzzle, path, solved, locked = false, bad, onChange, onBad }: Props) {
+  const frozen = solved || locked
   const n = puzzle.n
   const size = n * CELL
   const svgRef = useRef<SVGSVGElement>(null)
@@ -44,7 +47,7 @@ export default function Board({ puzzle, path, solved, bad, onChange, onBad }: Pr
     }
   }
   function down(e: React.PointerEvent) {
-    if (solved) return
+    if (frozen) return
     e.preventDefault()
     svgRef.current?.setPointerCapture(e.pointerId)
     dragging.current = true
@@ -53,7 +56,7 @@ export default function Board({ puzzle, path, solved, bad, onChange, onBad }: Pr
     enter(hit(p), true)
   }
   function move(e: React.PointerEvent) {
-    if (!dragging.current || solved) return
+    if (!dragging.current || frozen) return
     const p = toUnits(e)
     const from = last.current ?? p
     const dist = Math.hypot(p[0] - from[0], p[1] - from[1])
@@ -69,7 +72,7 @@ export default function Board({ puzzle, path, solved, bad, onChange, onBad }: Pr
     last.current = null
   }
   function key(e: React.KeyboardEvent) {
-    if (solved) return
+    if (frozen) return
     const head = pathRef.current[pathRef.current.length - 1]
     const map: Record<string, number> = { ArrowUp: -n, ArrowDown: n, ArrowLeft: -1, ArrowRight: 1 }
     if (e.key in map) {
