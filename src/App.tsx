@@ -91,6 +91,7 @@ export default function App() {
       const top = vv ? vv.offsetTop : 0
       root.style.setProperty('--vvh', `${Math.round(h)}px`)
       root.style.setProperty('--vvtop', `${Math.round(top)}px`)
+      root.classList.toggle('vv-short', h < 620)
     }
     sync()
     window.addEventListener('resize', sync)
@@ -323,10 +324,21 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
           ⏳ {fmt(left)}
         </span>
         <span className="progress">
-          {path.length} / {puzzle.total} dots
+          {path.length} / {puzzle.total}<span className="dots-word"> dots</span>
         </span>
+        {!solved && !timeUp && (
+          <div className="status-actions">
+            <button className="ghost mini" onClick={undo} disabled={path.length <= 1} aria-label="Undo">
+              ↶ <span>Undo</span>
+            </button>
+            <button className="ghost mini" onClick={reset} disabled={path.length <= 1} aria-label="Restart">
+              ↺ <span>Restart</span>
+            </button>
+          </div>
+        )}
       </div>
 
+      <div className="board-slot">
       <div className={'board-card' + (solved ? ' won' : '')}>
         <Board puzzle={puzzle} path={path} solved={solved} locked={timeUp} bad={bad} onChange={onChange} onBad={onBad} />
         {timeUp && !peek && (
@@ -349,6 +361,7 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
           </div>
         )}
       </div>
+      </div>
 
       {timeUp && peek && (
         <div className="controls">
@@ -363,7 +376,7 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
           <p className={'msg' + (msg ? ' show' : '')} role="status">
             {msg || (path.length <= 1 ? 'Start at the glowing dot and drag through every dot once.' : 'Keep going. Drag back to undo.')}
           </p>
-          <div className="controls">
+          <div className="controls below-controls">
             <button className="ghost" onClick={undo} disabled={path.length <= 1}>
               ↶ Undo
             </button>
