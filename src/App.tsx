@@ -76,10 +76,32 @@ export default function App() {
     window.setTimeout(() => setToast(''), 1800)
   }, [])
 
-  const closeHelp = () => {
+  const closeHelp = useCallback(() => {
     markSeen()
     setHelp(false)
-  }
+  }, [])
+
+  // Track the *visible* viewport. On iOS Safari (and in-app browsers like WhatsApp) the bottom
+  // toolbar shrinks the visible area while 100vh stays tall, which hid the modal's button.
+  useEffect(() => {
+    const root = document.documentElement
+    const vv = window.visualViewport
+    const sync = () => {
+      const h = vv ? vv.height : window.innerHeight
+      const top = vv ? vv.offsetTop : 0
+      root.style.setProperty('--vvh', `${Math.round(h)}px`)
+      root.style.setProperty('--vvtop', `${Math.round(top)}px`)
+    }
+    sync()
+    window.addEventListener('resize', sync)
+    vv?.addEventListener('resize', sync)
+    vv?.addEventListener('scroll', sync)
+    return () => {
+      window.removeEventListener('resize', sync)
+      vv?.removeEventListener('resize', sync)
+      vv?.removeEventListener('scroll', sync)
+    }
+  }, [])
 
   const level = LEVELS[weekday]
 
@@ -389,36 +411,60 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
 }
 
 function HowTo({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prevOverflow
+    }
+  }, [onClose])
+
   return (
-    <div className="modal-back" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="How to play">
-        <h2>How to play</h2>
-        <ol>
-          <li>
-            <b>Draw one line</b> through <b>every dot</b> exactly once. Move up, down, left or right between neighbouring dots. No diagonals, no revisits.
-          </li>
-          <li>
-            <b>Drag</b> with your finger or mouse, or <b>tap</b> a neighbouring dot to extend. Drag back (or tap an earlier dot) to rewind. Arrow keys and Backspace work too.
-          </li>
-          <li>
-            Start at the <span className="k gold">glowing dot</span>. Golden segments are pieces of the answer that your line must use.
-          </li>
-          <li>
-            <span className="k wp">1 2 3</span> Numbered dots must be visited in order. The highest number is where your line ends.
-          </li>
-          <li>
-            Dots marked <span className="k x">✕</span> are blocked and are skipped.
-          </li>
-          <li>
-            <b>Beat the clock.</b> Each puzzle has a countdown: Monday 1:00, Tuesday 1:30, Wednesday and Thursday 2:00, Friday and Saturday 3:00, Sunday 5:00. It starts with your first move. Solve before it reaches 0:00.
-          </li>
-        </ol>
-        <p>
-          A new puzzle appears every day and gets harder through the week, from a little 4×4 on Monday to a big 8×8 on Sunday. Solve it and your line blooms into a kolam. Use <b>Practice</b> for extra puzzles at any level.
-        </p>
-        <button className="primary" onClick={onClose}>
-          Let's draw
-        </button>
+    <div className="modal-back" onClick={onClose} onPointerDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="modal" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="howto-title">
+        <div className="modal-head">
+          <h2 id="howto-title">How to play</h2>
+          <button className="modal-x" onClick={onClose} aria-label="Close how to play">
+            <svg viewBox="0 0 24 24" aria-hidden width="18" height="18">
+              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+        <div className="modal-body">
+          <ol>
+            <li>
+              <b>Draw one line</b> through <b>every dot</b> exactly once. Move up, down, left or right between neighbouring dots. No diagonals, no revisits.
+            </li>
+            <li>
+              <b>Drag</b> with your finger or mouse, or <b>tap</b> a neighbouring dot to extend. Drag back (or tap an earlier dot) to rewind. Arrow keys and Backspace work too.
+            </li>
+            <li>
+              Start at the <span className="k gold">glowing dot</span>. Golden segments are pieces of the answer that your line must use.
+            </li>
+            <li>
+              <span className="k wp">1 2 3</span> Numbered dots must be visited in order. The highest number is where your line ends.
+            </li>
+            <li>
+              Dots marked <span className="k x">✕</span> are blocked and are skipped.
+            </li>
+            <li>
+              <b>Beat the clock.</b> Each puzzle has a countdown: Monday 1:00, Tuesday 1:30, Wednesday and Thursday 2:00, Friday and Saturday 3:00, Sunday 5:00. It starts with your first move. Solve before it reaches 0:00.
+            </li>
+          </ol>
+          <p>
+            A new puzzle appears every day and gets harder through the week, from a little 4×4 on Monday to a big 8×8 on Sunday. Solve it and your line blooms into a kolam. Use <b>Practice</b> for extra puzzles at any level.
+          </p>
+        </div>
+        <div className="modal-foot">
+          <button className="primary" onClick={onClose}>
+            Let's draw
+          </button>
+        </div>
       </div>
     </div>
   )
