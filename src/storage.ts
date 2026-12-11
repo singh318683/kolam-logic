@@ -77,3 +77,11 @@ export function seen(): boolean {
 export function markSeen() {
   write('kolam.seen', true)
 }
+
+/** True once the player has made any move on a board (used for the first-game nudge). */
+export function moved(): boolean {
+  return read<boolean>('kolam.moved', false)
+}
+export function markMoved() {
+  write('kolam.moved', true)
+}

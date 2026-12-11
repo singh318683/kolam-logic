@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Board from './Board'
 import { NOTES } from './notes'
 import { LEVELS, TIME_LIMITS, WEEKDAYS, generate, validate, type Puzzle } from './puzzle'
-import { addDays, dateKey, loadDaily, loadStats, markSeen, puzzleNumber, recordDaily, seen, type Stats } from './storage'
+import { addDays, dateKey, loadDaily, loadStats, markMoved, markSeen, moved, puzzleNumber, recordDaily, seen, type Stats } from './storage'
+import Demo from './Demo'
 
 type Mode = 'daily' | 'practice'
 type Kind = 'daily' | 'preview' | 'practice'
@@ -37,6 +38,15 @@ async function copyText(text: string): Promise<boolean> {
     } catch {
       return false
     }
+  }
+}
+
+function neverSolved(): boolean {
+  try {
+    const raw = localStorage.getItem('kolam.stats')
+    return !raw || !(JSON.parse(raw).total > 0)
+  } catch {
+    return true
   }
 }
 
@@ -188,6 +198,7 @@ export default function App() {
           setMode('daily')
           setWeekday(todayWd)
         }}
+        helpOpen={help}
       />
 
       <footer>
@@ -214,9 +225,10 @@ interface GameProps {
   onPractice: () => void
   onNewPractice: () => void
   onBackToDaily: () => void
+  helpOpen: boolean
 }
 
-function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPractice, onNewPractice, onBackToDaily }: GameProps) {
+function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPractice, onNewPractice, onBackToDaily, helpOpen }: GameProps) {
   const saved = useMemo(() => (kind === 'daily' ? loadDaily(todayKey) : null), [kind, todayKey])
   const [path, setPath] = useState<number[]>(saved ? saved.path : [puzzle.start])
   const [solved, setSolved] = useState(!!saved)
@@ -229,6 +241,37 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
   const [bad, setBad] = useState(-1)
   const [running, setRunning] = useState(false)
   const startRef = useRef<number | null>(null)
+
+  // First-game nudge: for players who have never finished a puzzle and never moved, show a pulsing
+  // finger on the start dot if they haven't moved ~4 s after reaching the board.
+  const nudgeEligible = useRef(!moved() && neverSolved())
+  const dismissNudge = useCallback(() => {
+    if (!nudgeEligible.current) return
+    nudgeEligible.current = false
+    markMoved()
+    setNudge(false)
+  }, [])
+  const [nudge, setNudge] = useState(false)
+  const enteredAt = useRef<number | null>(null)
+  const idleMs = useRef(0)
+  useEffect(() => {
+    if (!nudgeEligible.current || helpOpen || solved || timeUp || path.length > 1) {
+      if (path.length > 1 && nudgeEligible.current) {
+        nudgeEligible.current = false
+        markMoved()
+        setNudge(false)
+      }
+      if (enteredAt.current !== null) {
+        idleMs.current += performance.now() - enteredAt.current
+        enteredAt.current = null
+      }
+      return
+    }
+    enteredAt.current = performance.now()
+    const wait = Math.max(0, 4000 - idleMs.current)
+    const id = window.setTimeout(() => setNudge(true), wait)
+    return () => window.clearTimeout(id)
+  }, [helpOpen, solved, timeUp, path.length])
 
   useEffect(() => {
     if (!running || solved || timeUp) return
@@ -340,7 +383,7 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
 
       <div className="board-slot">
       <div className={'board-card' + (solved ? ' won' : '')}>
-        <Board puzzle={puzzle} path={path} solved={solved} locked={timeUp} bad={bad} onChange={onChange} onBad={onBad} />
+        <Board puzzle={puzzle} path={path} solved={solved} locked={timeUp} bad={bad} onChange={onChange} onBad={onBad} nudge={nudge} onTouch={dismissNudge} />
         {timeUp && !peek && (
           <div className="timesup" role="alertdialog" aria-label="Time's up">
             <div className="timesup-box">
@@ -424,6 +467,7 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
 }
 
 function HowTo({ onClose }: { onClose: () => void }) {
+  const [rules, setRules] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
@@ -449,6 +493,11 @@ function HowTo({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <div className="modal-body">
+          <Demo />
+          <button className="rules-toggle" onClick={() => setRules((r) => !r)} aria-expanded={rules} aria-controls="howto-rules">
+            {rules ? 'Hide rules' : 'Rules'} <span aria-hidden>{rules ? '▴' : '▾'}</span>
+          </button>
+          <div id="howto-rules" className="rules" hidden={!rules}>
           <ol>
             <li>
               <b>Draw one line</b> through <b>every dot</b> exactly once. Move up, down, left or right between neighbouring dots. No diagonals, no revisits.
@@ -472,10 +521,11 @@ function HowTo({ onClose }: { onClose: () => void }) {
           <p>
             A new puzzle appears every day and gets harder through the week, from a little 4×4 on Monday to a big 8×8 on Sunday. Solve it and your line blooms into a kolam. Use <b>Practice</b> for extra puzzles at any level.
           </p>
+          </div>
         </div>
         <div className="modal-foot">
           <button className="primary" onClick={onClose}>
-            Let's draw
+            Let me try
           </button>
         </div>
       </div>

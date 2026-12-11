@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { CELL, roundedPath, xy } from './art'
 import KolamArt from './art'
+import { FingerIcon } from './Demo'
 import { type Puzzle, neighbors, stepPath } from './puzzle'
 
 interface Props {
@@ -12,9 +13,13 @@ interface Props {
   bad: number
   onChange: (p: number[]) => void
   onBad: (cell: number) => void
+  /** First-game nudge: pulsing finger + "Drag from here" on the start dot. */
+  nudge?: boolean
+  /** Called on any pointer press on the board (used to dismiss the nudge). */
+  onTouch?: () => void
 }
 
-export default function Board({ puzzle, path, solved, locked = false, bad, onChange, onBad }: Props) {
+export default function Board({ puzzle, path, solved, locked = false, bad, onChange, onBad, nudge = false, onTouch }: Props) {
   const frozen = solved || locked
   const n = puzzle.n
   const size = n * CELL
@@ -48,6 +53,7 @@ export default function Board({ puzzle, path, solved, locked = false, bad, onCha
   }
   function down(e: React.PointerEvent) {
     if (frozen) return
+    onTouch?.()
     e.preventDefault()
     svgRef.current?.setPointerCapture(e.pointerId)
     dragging.current = true
@@ -190,6 +196,31 @@ export default function Board({ puzzle, path, solved, locked = false, bad, onCha
       )}
 
       {solved && <KolamArt puzzle={puzzle} path={path} />}
+
+      {nudge && !frozen && path.length <= 1 && (
+        <g className="nudge" pointerEvents="none" aria-hidden>
+          {(() => {
+            const [x, y] = xy(puzzle.start, n)
+            const labelW = 190
+            const lx = Math.max(6, Math.min(size - labelW - 6, x - labelW / 2))
+            const below = y < size / 2
+            const ly = below ? y + 62 : y - 62 - 46
+            return (
+              <>
+                <g transform={'translate(' + x + ' ' + y + ')'}>
+                  <FingerIcon scale={1.05} />
+                </g>
+                <g transform={'translate(' + lx + ' ' + ly + ')'} className="nudge-label">
+                  <rect width={labelW} height={46} rx={23} />
+                  <text x={labelW / 2} y={24} textAnchor="middle" dominantBaseline="central">
+                    Drag from here
+                  </text>
+                </g>
+              </>
+            )
+          })()}
+        </g>
+      )}
     </svg>
   )
 }
