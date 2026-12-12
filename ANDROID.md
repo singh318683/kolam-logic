@@ -56,21 +56,17 @@ The Android app shows one **anchored adaptive banner** at the bottom, above the 
 
 Rewarded button rules (src/App.tsx): never on Levels 1-15, never once the puzzle is solved, shown only when an ad has finished preloading, and the reward is granted only after the ad's reward event fired and the ad is closed. Closing early or any load/show failure gives nothing and never blocks play.
 
-**Test IDs vs real IDs.** Both sets live in src/ads/admobConfig.ts, picked by one flag, ADMOB_USE_TEST_IDS. It is **true** while testing on your own phone (Google test ads, no policy risk). The real Kolam Logic IDs are already stored:
+**Ad IDs.** Since version 1.5.1 (versionCode 7) the app is set up for the Play release and uses the real Kolam Logic IDs:
 
 | What | Real ID |
 | --- | --- |
-| AdMob app ID | ca-app-pub-7991398343029209~3576785796 |
+| AdMob app ID (strings.xml, admob_app_id) | ca-app-pub-7991398343029209~3576785796 |
 | Banner unit | ca-app-pub-7991398343029209/2347143803 |
 | Rewarded unit | ca-app-pub-7991398343029209/6094817129 |
 
-**The swap, right before the Play release build (two edits):**
+ADMOB_USE_TEST_IDS in src/ads/admobConfig.ts is **false**. Debug builds are protected automatically: a build installed from Android Studio (Run) is debuggable, MainActivity tells the web code so, and debuggable builds keep using Google's test ad units and test mode. Only release builds (the signed bundle for Play) request real ads. Set ADMOB_USE_TEST_IDS to true to force test ads in every build.
 
-1. src/ads/admobConfig.ts: set `ADMOB_USE_TEST_IDS = false`. This switches the banner and rewarded units to the real ones.
-2. android/app/src/main/res/values/strings.xml: change `admob_app_id` to `ca-app-pub-7991398343029209~3576785796`. (The app ID is read by the Android manifest, so it cannot switch at runtime. Keep the test app ID there until release.)
-3. Run npm run android:sync and rebuild.
-
-Never tap real ads on your own device. If you must run real ad units on your phone, add its device ID to ADMOB_TEST_DEVICE_IDS in src/ads/admobConfig.ts (logcat prints it), or keep ADMOB_USE_TEST_IDS = true.
+Never tap real ads on your own device. If you ever install a release build on your phone, add its device ID to ADMOB_TEST_DEVICE_IDS in src/ads/admobConfig.ts (logcat prints it).
 
 **Consent:** on start the app runs Google's UMP consent flow and shows the consent form where it is required (for example in the EEA/UK). The banner loads only after that. The consent message itself is created in the AdMob console (Privacy & messaging).
 
@@ -85,4 +81,18 @@ Never tap real ads on your own device. If you must run real ad units on your pho
 - Data safety: declare that the app (through the AdMob SDK) collects or shares data such as device or other IDs, app interactions and diagnostics, used for advertising.
 - Advertising ID: declare that the app uses the advertising ID (the app requests the AD_ID permission).
 - Target audience: if the app is not meant for children, do not include under-13 age groups, otherwise Families policy applies.
+
+
+## Release to Play
+
+Current release: versionCode 7, versionName 1.5.1. Every new upload to Play needs a higher versionCode.
+
+1. In PowerShell, in the project folder: `git pull`, then `npm run android:sync` (builds the web app and copies it into the Android project).
+2. In Android Studio open the `android` folder and wait for Gradle sync. Then **Build > Generate Signed App Bundle / APK...**, choose **Android App Bundle**, and click Next.
+3. Keystore: pick your upload keystore (or **Create new...** the first time). Enter the keystore password, key alias and key password. Keep **release** selected and finish.
+4. The bundle is written to `android/app/release/app-release.aab` (Android Studio shows the path with a **locate** link when it finishes). Upload that file in Play Console. A command-line `./gradlew bundleRelease` instead writes an unsigned bundle to `android/app/build/outputs/bundle/release/`.
+5. **Back up the keystore file and its passwords** somewhere safe (password manager plus a second copy). They are never committed to git.
+6. **Play App Signing:** let Google manage the app signing key (the default for new apps). Your keystore is then only the upload key, and Google can reset a lost upload key.
+
+The release build does not shrink or obfuscate code (minifyEnabled false), which avoids R8 breaking Capacitor or the AdMob plugin. It targets API 36, as Google Play requires.
 

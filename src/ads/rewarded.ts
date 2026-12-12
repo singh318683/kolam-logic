@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { ADMOB_REWARDED_ID_ANDROID, ADMOB_USE_TEST_IDS } from './admobConfig'
+import { ADMOB_REWARDED_ID_ANDROID, ADMOB_TEST_ADS } from './admobConfig'
 
 /**
  * Opt-in rewarded ad (native Android app only; the website never loads the plugin).
@@ -93,7 +93,7 @@ async function load(): Promise<void> {
   window.clearTimeout(retryTimer)
   set('loading')
   try {
-    await mod.AdMob.prepareRewardVideoAd({ adId: ADMOB_REWARDED_ID_ANDROID, isTesting: ADMOB_USE_TEST_IDS })
+    await mod.AdMob.prepareRewardVideoAd({ adId: ADMOB_REWARDED_ID_ANDROID, isTesting: ADMOB_TEST_ADS })
   } catch (e) {
     console.warn('AdMob rewarded failed to load:', e)
     if (status === 'loading') loadFailed()

@@ -105,3 +105,6 @@ app/src/main/res/xml/config.xml
 *.keystore
 keystore.properties
 *.p12
+
+# Play release output (signed or unsigned bundles)
+app/release/

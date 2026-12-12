@@ -1,7 +1,9 @@
 package com.ikshana.kolamlogic;
 
+import android.content.pm.ApplicationInfo;
 import android.os.Bundle;
 import android.view.View;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
@@ -13,6 +15,16 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        // Lets the web code ask whether this is a debuggable (Android Studio / debug) build, so debug builds can keep
+        // showing Google test ads even though the release uses the real AdMob IDs. Exposes only that one boolean.
+        getBridge().getWebView().addJavascriptInterface(new KolamBuild(), "KolamBuild");
+    }
+
+    public class KolamBuild {
+        @JavascriptInterface
+        public boolean isDebuggable() {
+            return (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        }
     }
 
     @Override
@@ -30,3 +42,4 @@ public class MainActivity extends BridgeActivity {
         webView.setOnLongClickListener(v -> true);
     }
 }
+

@@ -1,5 +1,5 @@
 import { startRewarded } from './rewarded'
-import { ADMOB_BANNER_ID_ANDROID, ADMOB_TEST_DEVICE_IDS, ADMOB_USE_TEST_IDS } from './admobConfig'
+import { ADMOB_BANNER_ID_ANDROID, ADMOB_TEST_DEVICE_IDS, ADMOB_TEST_ADS } from './admobConfig'
 
 /**
  * Bottom anchored adaptive banner for the native Android app only.
@@ -63,7 +63,7 @@ export async function initBanner(): Promise<void> {
     })
 
     await AdMob.initialize({
-      initializeForTesting: ADMOB_USE_TEST_IDS,
+      initializeForTesting: ADMOB_TEST_ADS,
       testingDevices: ADMOB_TEST_DEVICE_IDS,
     })
 
@@ -90,7 +90,7 @@ export async function initBanner(): Promise<void> {
       adId: ADMOB_BANNER_ID_ANDROID,
       adSize: mod.BannerAdSize.ADAPTIVE_BANNER,
       position: mod.BannerAdPosition.BOTTOM_CENTER,
-      isTesting: ADMOB_USE_TEST_IDS,
+      isTesting: ADMOB_TEST_ADS,
     })
     await syncVisibility()
   } catch (e) {
