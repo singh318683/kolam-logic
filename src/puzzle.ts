@@ -13,6 +13,20 @@ export interface Puzzle {
   total: number // number of usable cells
   /** The generator's own solution (used by tests; any valid path wins in play). */
   solution: number[]
+  /** Padding cells of a non-square board (e.g. 2×3 drawn on a 3×3 canvas). They are also marked blocked and are not drawn. */
+  hidden?: boolean[]
+  /** Set for Levels-mode puzzles. */
+  level?: number
+}
+
+/** What the generator needs to build one puzzle. rows/cols (default n) make a smaller rectangle inside the n×n canvas. */
+export interface GenSpec {
+  n: number
+  blocked: number
+  hints: number
+  waypoints: number
+  rows?: number
+  cols?: number
 }
 
 export interface LevelConfig {
@@ -80,28 +94,37 @@ function backbite(P: number[], n: number, allowed: boolean[], rng: () => number,
 }
 
 export function generate(seed: string, weekday: number): Puzzle {
-  const rng = makeRng(seed)
-  const cfg = LEVELS[weekday]
-  const n = cfg.n
-  const N = n * n
+  return build(seed, LEVELS[weekday], weekday)
+}
 
-  // start from a boustrophedon snake, then shuffle it into a random Hamiltonian path
+/** Builds a puzzle from any spec. For full n×n specs the random stream is identical to the original weekday generator. */
+export function build(seed: string, cfg: GenSpec, weekday = 0): Puzzle {
+  const rng = makeRng(seed)
+  const n = cfg.n
+  const rows = cfg.rows ?? n
+  const cols = cfg.cols ?? n
+  const N = n * n
+  const A = rows * cols // usable cells before blocking
+
+  // start from a boustrophedon snake over the rows×cols area, then shuffle it into a random Hamiltonian path
   let P: number[] = []
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c < n; c++) P.push(r * n + (r % 2 === 0 ? c : n - 1 - c))
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) P.push(r * n + (r % 2 === 0 ? c : cols - 1 - c))
   }
-  backbite(P, n, new Array(N).fill(true), rng, N * 40)
+  const hidden: boolean[] = new Array(N).fill(false)
+  for (let i = 0; i < N; i++) if (Math.floor(i / n) >= rows || (i % n) >= cols) hidden[i] = true
+  backbite(P, n, hidden.map((h) => !h), rng, A * 40)
 
   // block a few cells by trimming the ends, then shuffle what is left
-  const blocked: boolean[] = new Array(N).fill(false)
+  const blocked: boolean[] = hidden.slice()
   if (cfg.blocked > 0) {
     const a = Math.floor(rng() * (cfg.blocked + 1))
     const c = cfg.blocked - a
     for (const cell of P.slice(0, a)) blocked[cell] = true
-    for (const cell of P.slice(N - c)) blocked[cell] = true
-    P = P.slice(a, N - c)
+    for (const cell of P.slice(A - c)) blocked[cell] = true
+    P = P.slice(a, A - c)
     const allowed = blocked.map((b) => !b)
-    backbite(P, n, allowed, rng, N * 30)
+    backbite(P, n, allowed, rng, A * 30)
   }
 
   const len = P.length
@@ -136,7 +159,9 @@ export function generate(seed: string, weekday: number): Puzzle {
     waypoints = idxs.map((i) => P[i])
   }
 
-  return { seed, weekday, n, blocked, hints, waypoints, start: P[0], total: len, solution: P }
+  const puzzle: Puzzle = { seed, weekday, n, blocked, hints, waypoints, start: P[0], total: len, solution: P }
+  if (hidden.some(Boolean)) puzzle.hidden = hidden
+  return puzzle
 }
 
 export type Verdict = 'ok' | 'incomplete' | 'hints' | 'invalid'

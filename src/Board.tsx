@@ -23,6 +23,20 @@ export default function Board({ puzzle, path, solved, locked = false, bad, onCha
   const frozen = solved || locked
   const n = puzzle.n
   const size = n * CELL
+  // Visible window: the full grid, or (for rectangular boards drawn on a bigger canvas) the used cells centred in a
+  // square at least 3 cells wide, so 2×2 and 2×3 boards keep roomy dots.
+  const view = (() => {
+    if (!puzzle.hidden && n >= 3) return { x: 0, y: 0, side: size }
+    let r0 = n, r1 = -1, c0 = n, c1 = -1
+    for (let i = 0; i < n * n; i++) {
+      if (puzzle.hidden?.[i]) continue
+      const r = Math.floor(i / n), c = i % n
+      r0 = Math.min(r0, r); r1 = Math.max(r1, r); c0 = Math.min(c0, c); c1 = Math.max(c1, c)
+    }
+    const w = (c1 - c0 + 1) * CELL, h = (r1 - r0 + 1) * CELL
+    const side = Math.max(w, h, 3 * CELL)
+    return { x: c0 * CELL + w / 2 - side / 2, y: r0 * CELL + h / 2 - side / 2, side }
+  })()
   const svgRef = useRef<SVGSVGElement>(null)
   const pathRef = useRef(path)
   const dragging = useRef(false)
@@ -33,7 +47,7 @@ export default function Board({ puzzle, path, solved, locked = false, bad, onCha
 
   function toUnits(e: { clientX: number; clientY: number }): [number, number] {
     const r = svgRef.current!.getBoundingClientRect()
-    return [((e.clientX - r.left) / r.width) * size, ((e.clientY - r.top) / r.height) * size]
+    return [view.x + ((e.clientX - r.left) / r.width) * view.side, view.y + ((e.clientY - r.top) / r.height) * view.side]
   }
   function hit([x, y]: [number, number]): number {
     const c = Math.floor(x / CELL)
@@ -112,7 +126,7 @@ export default function Board({ puzzle, path, solved, locked = false, bad, onCha
     <svg
       ref={svgRef}
       className={'board' + (solved ? ' solved' : '')}
-      viewBox={`0 0 ${size} ${size}`}
+      viewBox={`${view.x} ${view.y} ${view.side} ${view.side}`}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -148,6 +162,7 @@ export default function Board({ puzzle, path, solved, locked = false, bad, onCha
 
       {cells.map((i) => {
         const [x, y] = xy(i, n)
+        if (puzzle.hidden?.[i]) return null
         if (puzzle.blocked[i]) {
           return (
             <g key={i} className="blocked">
@@ -202,8 +217,8 @@ export default function Board({ puzzle, path, solved, locked = false, bad, onCha
           {(() => {
             const [x, y] = xy(puzzle.start, n)
             const labelW = 190
-            const lx = Math.max(6, Math.min(size - labelW - 6, x - labelW / 2))
-            const below = y < size / 2
+            const lx = Math.max(view.x + 6, Math.min(view.x + view.side - labelW - 6, x - labelW / 2))
+            const below = y < view.y + view.side / 2
             const ly = below ? y + 62 : y - 62 - 46
             return (
               <>

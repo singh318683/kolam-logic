@@ -2,14 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Board from './Board'
 import { NOTES } from './notes'
 import { LEVELS, TIME_LIMITS, WEEKDAYS, generate, validate, type Puzzle } from './puzzle'
-import { addDays, dateKey, loadDaily, loadStats, markMoved, markSeen, moved, puzzleNumber, recordDaily, seen, type Stats } from './storage'
+import { addDays, dateKey, loadDaily, loadSolvedMax, loadStats, markMoved, markSeen, markTip, migrateStorage, moved, puzzleNumber, recordDaily, recordLevel, seen, tipsSeen, type Stats } from './storage'
+import { MAX_LEVEL, TIPS, levelInfo, levelPuzzle, limitText } from './levels'
+import LevelMap from './LevelMap'
 import Demo from './Demo'
 import { registerBack } from './backStack'
 import { setBannerVisible } from './ads/banner'
 import Intro from './Intro'
 
-type Mode = 'daily' | 'practice'
-type Kind = 'daily' | 'preview' | 'practice'
+type Mode = 'levels' | 'daily' | 'practice'
+type Kind = 'level' | 'daily' | 'preview' | 'practice'
+
+// Bring older saved data (daily-only versions) up to the Levels schema before anything reads it.
+migrateStorage()
 
 const SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 const ORDER = [1, 2, 3, 4, 5, 6, 0] // Monday first
@@ -60,7 +65,13 @@ export default function App() {
   const todayWd = today.getDay()
   const num = puzzleNumber(today)
 
-  const [mode, setMode] = useState<Mode>('daily')
+  const [mode, setMode] = useState<Mode>('levels')
+  const [solvedMax, setSolvedMax] = useState(() => loadSolvedMax(MAX_LEVEL))
+  // Returning players resume at their highest unlocked level.
+  const [level, setLevel] = useState(() => Math.min(MAX_LEVEL, loadSolvedMax(MAX_LEVEL) + 1))
+  const [view, setView] = useState<'play' | 'map'>('play')
+  const [nonce, setNonce] = useState(0)
+  const [tipDismissed, setTipDismissed] = useState(false)
   const [weekday, setWeekday] = useState(todayWd)
   const [practiceSeed, setPracticeSeed] = useState(randSeed)
   const [stats, setStats] = useState<Stats>(() => loadStats(todayKey, yesterdayKey))
@@ -82,9 +93,37 @@ export default function App() {
     void setBannerVisible(!help && !intro)
   }, [help, intro])
 
-  const kind: Kind = mode === 'daily' ? (weekday === todayWd ? 'daily' : 'preview') : 'practice'
+  const kind: Kind = mode === 'levels' ? 'level' : mode === 'daily' ? (weekday === todayWd ? 'daily' : 'preview') : 'practice'
+  const info = useMemo(() => (kind === 'level' ? levelInfo(level) : null), [kind, level])
+
+  // Android back button closes the level map.
+  useEffect(() => {
+    if (view !== 'map' || help || intro) return
+    return registerBack(() => setView('play'))
+  }, [view, help, intro])
+
+  // One-line tip the first time a new mechanic appears; shown once, then remembered.
+  const tip = useMemo(() => {
+    const t = kind === 'level' ? TIPS.get(level) : undefined
+    return t && !tipsSeen().includes(t.key) ? t : null
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, level, nonce])
+  const tipShown = !!tip && view === 'play' && !help && !intro && !tipDismissed
+  useEffect(() => {
+    if (tipShown && tip) markTip(tip.key)
+  }, [tipShown, tip])
+  useEffect(() => setTipDismissed(false), [level, nonce, mode])
+
+  const goLevel = useCallback((l: number) => {
+    setLevel(l)
+    setNonce((n) => n + 1)
+    setMode('levels')
+    setView('play')
+    window.scrollTo(0, 0)
+  }, [])
 
   const puzzle = useMemo<Puzzle>(() => {
+    if (kind === 'level') return levelPuzzle(level)
     if (kind === 'daily') return generate('kolam:' + todayKey, weekday)
     if (kind === 'preview') {
       let d = today
@@ -97,7 +136,7 @@ export default function App() {
       return generate('preview:' + dateKey(d), weekday)
     }
     return generate('practice:' + practiceSeed + ':' + weekday, weekday)
-  }, [kind, weekday, practiceSeed, todayKey, today])
+  }, [kind, level, weekday, practiceSeed, todayKey, today])
 
   const showToast = useCallback((t: string) => {
     setToast(t)
@@ -132,7 +171,8 @@ export default function App() {
     }
   }, [])
 
-  const level = LEVELS[weekday]
+  const dayCfg = LEVELS[weekday]
+  const limit: number | null = info ? info.limit : TIME_LIMITS[puzzle.weekday]
 
   return (
     <>
@@ -156,14 +196,18 @@ export default function App() {
       </header>
 
       <nav className="tabs" role="tablist">
-        <button role="tab" aria-selected={mode === 'daily'} className={mode === 'daily' ? 'on' : ''} onClick={() => setMode('daily')}>
-          Daily
+        <button role="tab" aria-selected={mode === 'levels'} className={mode === 'levels' ? 'on' : ''} onClick={() => { setMode('levels'); setView('play') }}>
+          Levels
         </button>
-        <button role="tab" aria-selected={mode === 'practice'} className={mode === 'practice' ? 'on' : ''} onClick={() => setMode('practice')}>
+        <button role="tab" aria-selected={mode === 'daily'} aria-label="Today's Kolam" className={mode === 'daily' ? 'on' : ''} onClick={() => { setMode('daily'); setView('play') }}>
+          Today
+        </button>
+        <button role="tab" aria-selected={mode === 'practice'} className={mode === 'practice' ? 'on' : ''} onClick={() => { setMode('practice'); setView('play') }}>
           Practice
         </button>
       </nav>
 
+      {mode !== 'levels' && (
       <div className="days" role="group" aria-label="Choose weekday difficulty">
         {ORDER.map((wd) => {
           const isToday = wd === todayWd
@@ -181,32 +225,68 @@ export default function App() {
           )
         })}
       </div>
+      )}
 
       <div className="meta">
-        <div>
-          <strong>
-            {kind === 'daily' ? `Kolam #${num} · ${WEEKDAYS[weekday]}` : kind === 'preview' ? `${WEEKDAYS[weekday]} sneak peek` : `Practice · ${level.label}`}
-          </strong>
-          <span>{level.blurb}</span>
-        </div>
-        {kind === 'practice' && (
-          <button className="ghost" onClick={() => setPracticeSeed(randSeed())}>
-            New puzzle
-          </button>
+        {info ? (
+          <>
+            <div>
+              <strong>
+                Level {level} · World {info.world}
+              </strong>
+              <span>
+                {info.worldName} · {info.tier} · {info.grid} · {limitText(info.limit)}
+              </span>
+            </div>
+            <button className="ghost" onClick={() => setView(view === 'map' ? 'play' : 'map')} aria-label="Open level map" aria-expanded={view === 'map'}>
+              ▦ Map
+            </button>
+          </>
+        ) : (
+          <>
+            <div>
+              <strong>
+                {kind === 'daily' ? `Kolam #${num} · ${WEEKDAYS[weekday]}` : kind === 'preview' ? `${WEEKDAYS[weekday]} sneak peek` : `Practice · ${dayCfg.label}`}
+              </strong>
+              <span>{dayCfg.blurb}</span>
+            </div>
+            {kind === 'practice' && (
+              <button className="ghost" onClick={() => setPracticeSeed(randSeed())}>
+                New puzzle
+              </button>
+            )}
+          </>
         )}
       </div>
+      {tipShown && tip && view === 'play' && (
+        <p className="banner tip" role="note">
+          <span>{tip.text}</span>
+          <button className="tip-x" onClick={() => setTipDismissed(true)} aria-label="Dismiss tip">
+            ✕
+          </button>
+        </p>
+      )}
       {kind === 'preview' && (
         <p className="banner">Just a preview of {WEEKDAYS[weekday]}'s difficulty. It won't count towards your streak.</p>
       )}
 
+      {view === 'map' && info ? (
+        <LevelMap solvedMax={solvedMax} current={level} onPick={goLevel} onClose={() => setView('play')} />
+      ) : (
       <Game
-        key={puzzle.seed}
+        key={puzzle.seed + ':' + nonce}
         puzzle={puzzle}
         kind={kind}
         num={num}
+        limit={limit}
+        level={kind === 'level' ? level : 0}
+        streak={stats.streak}
         todayKey={todayKey}
         yesterdayKey={yesterdayKey}
         onStats={setStats}
+        onLevelSolved={(m) => { setSolvedMax(m); setTipDismissed(true) }}
+        onNext={() => goLevel(Math.min(MAX_LEVEL, level + 1))}
+        onMap={() => setView('map')}
         toast={showToast}
         onPractice={() => {
           setMode('practice')
@@ -219,6 +299,7 @@ export default function App() {
         }}
         helpOpen={help || intro}
       />
+      )}
 
       <footer>
         <p>
@@ -241,7 +322,13 @@ interface GameProps {
   num: number
   todayKey: string
   yesterdayKey: string
+  limit: number | null
+  level: number
+  streak: number
   onStats: (s: Stats) => void
+  onLevelSolved: (solvedMax: number) => void
+  onNext: () => void
+  onMap: () => void
   toast: (t: string) => void
   onPractice: () => void
   onNewPractice: () => void
@@ -249,11 +336,13 @@ interface GameProps {
   helpOpen: boolean
 }
 
-function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPractice, onNewPractice, onBackToDaily, helpOpen }: GameProps) {
+function Game({ puzzle, kind, num, limit, level, streak, todayKey, yesterdayKey, onStats, onLevelSolved, onNext, onMap, toast, onPractice, onNewPractice, onBackToDaily, helpOpen }: GameProps) {
   const saved = useMemo(() => (kind === 'daily' ? loadDaily(todayKey) : null), [kind, todayKey])
   const [path, setPath] = useState<number[]>(saved ? saved.path : [puzzle.start])
   const [solved, setSolved] = useState(!!saved)
-  const limitMs = TIME_LIMITS[puzzle.weekday] * 1000
+  const timed = limit !== null // early levels have no timer
+  const limitMs = (limit ?? 0) * 1000
+  const nextRef = useRef<HTMLButtonElement>(null)
   // Remaining time in ms. Saved solves also store elapsed time; convert it so older results still read sensibly.
   const [left, setLeft] = useState(() => (saved ? (saved.leftMs ?? Math.max(0, limitMs - saved.ms)) : limitMs))
   const [timeUp, setTimeUp] = useState(false)
@@ -320,26 +409,42 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
   }, [timeUp, peek])
 
   const remainingNow = () =>
-    startRef.current === null ? limitMs : Math.max(0, limitMs - (performance.now() - startRef.current))
+    !timed ? Infinity : startRef.current === null ? limitMs : Math.max(0, limitMs - (performance.now() - startRef.current))
 
-  const noteIndex = useMemo(() => (kind === 'daily' ? num : Math.floor(Math.random() * NOTES.length)) % NOTES.length, [kind, num])
+  const noteIndex = useMemo(
+    () => (kind === 'daily' ? num : kind === 'level' ? level : Math.floor(Math.random() * NOTES.length)) % NOTES.length,
+    [kind, num, level],
+  )
+
+  // After a level is solved, bring the Next level button into view once the bloom has played.
+  const levelSolved = kind === 'level' && solved
+  useEffect(() => {
+    if (!levelSolved) return
+    const id = window.setTimeout(() => nextRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 2400)
+    return () => window.clearTimeout(id)
+  }, [levelSolved])
 
   const onChange = (np: number[]) => {
     if (timeUp || remainingNow() <= 0) return
     if (startRef.current === null && np.length > 1) {
       startRef.current = performance.now()
-      setRunning(true)
+      if (timed) setRunning(true)
     }
     setPath(np)
     const v = validate(puzzle, np)
     if (v === 'ok') {
       const elapsed = startRef.current === null ? 0 : performance.now() - startRef.current
       const remaining = remainingNow()
-      setLeft(remaining)
+      if (timed) setLeft(remaining)
       setSolved(true)
       setMsg('')
       setRunning(false)
       if (kind === 'daily' && remaining > 0) onStats(recordDaily(todayKey, yesterdayKey, { ms: elapsed, leftMs: remaining, path: np }))
+      if (kind === 'level' && remaining > 0) {
+        const r = recordLevel(level, todayKey, yesterdayKey, MAX_LEVEL)
+        onStats(r.stats)
+        onLevelSolved(r.solvedMax)
+      }
     } else if (v === 'hints') {
       setMsg('Every dot is filled, but your line must also follow the golden segments. Rewind and try again.')
     } else {
@@ -372,6 +477,7 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
   const dayName = WEEKDAYS[puzzle.weekday]
   const shareText = () => {
     const url = window.location.origin + window.location.pathname
+    if (kind === 'level') return `Kolam Logic · Level ${level} · ${timed ? fmt(left) + ' left ' : ''}🪷 ${url}`
     return kind === 'daily'
       ? `Kolam Logic #${num} · ${dayName} · ${fmt(left)} left 🪷 ${url}`
       : `Kolam Logic · Practice (${dayName} level) · ${fmt(left)} left 🪷 ${url}`
@@ -387,11 +493,11 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
     <main className="game">
       <div className="status">
         <span
-          className={'timer' + (running && !solved && !timeUp && left <= 10000 ? ' urgent' : '') + (timeUp ? ' out' : '')}
-          aria-label="Time remaining"
+          className={'timer' + (running && !solved && !timeUp && left <= 10000 ? ' urgent' : '') + (timeUp ? ' out' : '') + (timed ? '' : ' none')}
+          aria-label={timed ? 'Time remaining' : 'No time limit on this level'}
           role="timer"
         >
-          ⏳ {fmt(left)}
+          {timed ? `⏳ ${fmt(left)}` : '🌸 No timer'}
         </span>
         <span className="progress">
           {path.length} / {puzzle.total}<span className="dots-word"> dots</span>
@@ -458,16 +564,38 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
       )}
 
       {solved && (
-        <section className="win">
-          <h2>🪷 Kolam complete!</h2>
+        <section className={'win' + (kind === 'level' ? ' level' : '')}>
+          <h2>{kind === 'level' ? `🪷 Level ${level} complete!` : '🪷 Kolam complete!'}</h2>
           <p className="result">
-            {kind === 'daily' ? `Kolam #${num}` : kind === 'preview' ? 'Preview' : 'Practice'} · {dayName} · <b>Solved with {fmt(left)} left</b>
+            {kind === 'level' ? (
+              <>
+                {levelInfo(level).worldName} · <b>{timed ? `Solved with ${fmt(left)} left` : 'Solved'}</b>
+              </>
+            ) : (
+              <>
+                {kind === 'daily' ? `Kolam #${num}` : kind === 'preview' ? 'Preview' : 'Practice'} · {dayName} · <b>Solved with {fmt(left)} left</b>
+              </>
+            )}
           </p>
+          {kind !== 'practice' && kind !== 'preview' && streak > 0 && (
+            <p className="streak-line">
+              🪔 <b>{streak}-day streak</b>
+            </p>
+          )}
           <div className="controls">
-            <button className="primary" onClick={share}>
+            {kind === 'level' && level < MAX_LEVEL && (
+              <button className="primary" ref={nextRef} onClick={onNext}>
+                Next level ▸
+              </button>
+            )}
+            <button className={kind === 'level' && level < MAX_LEVEL ? 'ghost' : 'primary'} onClick={share}>
               Share
             </button>
-            {kind === 'practice' ? (
+            {kind === 'level' ? (
+              <button className="ghost" onClick={onMap}>
+                ▦ Map
+              </button>
+            ) : kind === 'practice' ? (
               <button className="ghost" onClick={onNewPractice}>
                 Another puzzle
               </button>
@@ -476,12 +604,13 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
                 Practice more
               </button>
             )}
-            {kind !== 'daily' && (
+            {kind !== 'daily' && kind !== 'level' && (
               <button className="ghost" onClick={onBackToDaily}>
                 Today's puzzle
               </button>
             )}
           </div>
+          {kind === 'level' && level >= MAX_LEVEL && <p className="small">You have finished all {MAX_LEVEL} levels. Try Today's Kolam for a fresh puzzle each day.</p>}
           {kind === 'daily' && <p className="small">Come back tomorrow for Kolam #{num + 1}. Your streak is safe if you solve one each day.</p>}
           <aside className="note">
             <h3>About kolam: {note.title}</h3>
@@ -543,11 +672,11 @@ function HowTo({ onClose }: { onClose: () => void }) {
               Dots marked <span className="k x">✕</span> are blocked and are skipped.
             </li>
             <li>
-              <b>Beat the clock.</b> Each puzzle has a countdown: Monday 1:00, Tuesday 1:30, Wednesday and Thursday 2:00, Friday and Saturday 3:00, Sunday 5:00. It starts with your first move. Solve before it reaches 0:00.
+              <b>Beat the clock.</b> The first 40 levels have no timer. After that each puzzle has a countdown that starts with your first move. Solve before it reaches 0:00. Today's Kolam: Monday 1:00, Tuesday 1:30, Wednesday and Thursday 2:00, Friday and Saturday 3:00, Sunday 5:00.
             </li>
           </ol>
           <p>
-            A new puzzle appears every day and gets harder through the week, from a little 4×4 on Monday to a big 8×8 on Sunday. Solve it and your line blooms into a kolam. Use <b>Practice</b> for extra puzzles at any level.
+            Play <b>Levels</b> to start with tiny grids and grow, 600 levels in 15 worlds. <b>Today</b> has a new puzzle every day that gets harder through the week, from a little 4×4 on Monday to a big 8×8 on Sunday. Solve any puzzle and your line blooms into a kolam, and solving one each day keeps your 🪔 streak going. Use <b>Practice</b> for extra puzzles at any level.
           </p>
           </div>
         </div>

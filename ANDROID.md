@@ -4,7 +4,7 @@ The Android app is the same web game wrapped with [Capacitor](https://capacitorj
 
 - App name: **Kolam Logic**
 - Package id (appId): **com.ikshana.kolamlogic**
-- Version: **1.0.0** (versionCode **1**)
+- Version: **1.4.0** (versionCode **5**)
 - minSdk **26** (Android 8.0), targetSdk **36**, compileSdk **37**
 - Portrait only. Banner ads only (test IDs for now), see Ads below.
 
