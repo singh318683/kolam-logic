@@ -1,4 +1,5 @@
 import { build, type GenSpec, type Puzzle } from './puzzle.ts'
+import { symClass, visibleSig } from './levelSig.ts'
 
 /** Levels mode: 600 deterministic levels in 15 worlds of 40. Level N always yields the same puzzle (seed "level:N"). */
 export const WORLD_SIZE = 40
@@ -30,19 +31,21 @@ const s = (to: number, n: number, b: number, h: number, w: number, limit: number
 
 export const WORLD_TABLE: World[] = [
   {
-    // World 1 is the tutorial: no timer. 1-5 tiny grids, 6-15 3x3 (blocked dot from 11), 16-40 3x3 / 4x4 with golden hints.
+    // World 1 is the tutorial: no timer, and no two levels in the whole game are the same board (rotations/mirrors count as the same).
+    // Distinct boards that exist: 2x2 = 1, 2x3 = 2, plain 3x3 = 2, 3x3 + 1 blocked = 7, 3x3 + 1 hint = 8, so each size is used up before the next idea.
+    // 1: 2x2 | 2-3: 2x3 | 4-5: plain 3x3 | 6-12: blocked dot | 13-20: golden hint | 21-26: blocked + hint | 27-30: two hints | 31-40: 4x4.
     name: 'First Dots',
     tier: 'Tutorial',
     segs: [
-      s(2, 2, 0, 0, 0, null, 2, 2),
-      s(5, 3, 0, 0, 0, null, 2, 3), // 2x3 (alternates with 3x2)
-      s(10, 3, 0, 0, 0, null),
-      s(15, 3, 1, 0, 0, null),
+      s(1, 2, 0, 0, 0, null, 2, 2),
+      s(3, 3, 0, 0, 0, null, 2, 3), // 2x3 (alternates with 3x2)
+      s(5, 3, 0, 0, 0, null),
+      s(12, 3, 1, 0, 0, null),
       s(20, 3, 0, 1, 0, null),
-      s(25, 4, 0, 2, 0, null),
-      s(30, 3, 1, 1, 0, null),
-      s(35, 4, 1, 2, 0, null),
-      s(40, 4, 2, 2, 0, null),
+      s(26, 3, 1, 1, 0, null),
+      s(30, 3, 0, 2, 0, null),
+      s(35, 4, 0, 2, 0, null),
+      s(40, 4, 1, 2, 0, null),
     ],
   },
   { name: 'Rice Flour', tier: 'Easy', segs: [s(10, 4, 0, 3, 0, 150), s(20, 4, 1, 2, 0, 150), s(30, 5, 0, 4, 0, 180), s(40, 5, 1, 3, 0, 180)] },
@@ -95,11 +98,52 @@ export function levelInfo(level: number): LevelInfo {
   return { level, world, pos, worldName: w.name, tier: w.tier, spec, limit: seg.limit, grid: `${rows ?? seg.n}×${cols ?? seg.n}` }
 }
 
-export function levelPuzzle(level: number): Puzzle {
-  const info = levelInfo(level)
-  const p = build('level:' + level, info.spec, 0)
+/**
+/**
+ * Levels are deterministic: level N is built from the seed "level:N". If that board would look the same as an earlier level
+ * (rotated or mirrored counts as the same), a later attempt index is used instead ("level:N~2" ...). The attempt index per level
+ * is stored below, so building a level is a single cheap build. scripts/selftest.ts checks that this table is exactly what
+ * computeReseed() produces and that all 600 boards are different; re-generate with: node --experimental-strip-types scripts/gen-reseed.ts
+ */
+const RESEED: Record<number, number> = {
+  3: 1, 8: 1, 9: 1, 10: 3, 11: 8, 12: 10, 17: 1, 18: 7, 19: 3, 20: 26, 29: 1,
+}
+
+export function levelSeed(level: number, attempt: number): string {
+  return attempt === 0 ? 'level:' + level : 'level:' + level + '~' + attempt
+}
+
+function buildLevel(level: number, attempt: number): Puzzle {
+  const p = build(levelSeed(level, attempt), levelInfo(level).spec, 0)
   p.level = level
   return p
+}
+
+export function levelPuzzle(level: number): Puzzle {
+  levelInfo(level) // validates
+  return buildLevel(level, RESEED[level] ?? 0)
+}
+
+/**
+ * In level order, picks for every level the first attempt whose board has not been used by any earlier level. "The same board" means
+ * the same grid size, blocked dots, golden segments, numbered dots and start dot, after allowing rotation and mirroring (symClass).
+ * Returns the attempts that are not 0.
+ */
+export function computeReseed(): Record<number, number> {
+  const out: Record<number, number> = {}
+  const used = new Set<string>()
+  for (let l = 1; l <= MAX_LEVEL; l++) {
+    let ok = false
+    for (let a = 0; a < 6000 && !ok; a++) {
+      const cls = symClass(buildLevel(l, a))
+      if (used.has(cls)) continue
+      used.add(cls)
+      if (a > 0) out[l] = a
+      ok = true
+    }
+    if (!ok) throw new Error('levels: no unused board left for level ' + l + ' (too many levels for this size)')
+  }
+  return out
 }
 
 export type TipKey = 'start' | 'blocked' | 'hints' | 'bigger' | 'timer' | 'strict' | 'waypoints'
@@ -140,3 +184,6 @@ export function limitText(limit: number | null): string {
   if (limit === null) return 'no timer'
   return Math.floor(limit / 60) + ':' + String(limit % 60).padStart(2, '0')
 }
+
+
+

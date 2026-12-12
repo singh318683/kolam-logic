@@ -8,7 +8,16 @@ import LevelMap from './LevelMap'
 import Demo from './Demo'
 import { registerBack } from './backStack'
 import { setBannerVisible } from './ads/banner'
+import { showRewarded, useRewardedStatus } from './ads/rewarded'
 import Intro from './Intro'
+
+/** Rewarded-ad buttons never show on Levels 1-15 (the very first, tiny puzzles): new players get a calm start. */
+const ADS_FROM_LEVEL = 16
+/** A player counts as "stuck" after this long without changing the line. */
+const STUCK_MS = 20000
+/** Extra time one rewarded ad buys, and how many times per attempt. */
+const BONUS_MS = 30000
+const MAX_BONUS = 2
 
 type Mode = 'levels' | 'daily' | 'practice'
 type Kind = 'level' | 'daily' | 'preview' | 'practice'
@@ -352,6 +361,22 @@ function Game({ puzzle, kind, num, limit, level, streak, todayKey, yesterdayKey,
   const [running, setRunning] = useState(false)
   const startRef = useRef<number | null>(null)
 
+  // ---- Rewarded ads (opt-in, native app only) ----
+  const adStatus = useRewardedStatus()
+  const [bonusMs, setBonusMs] = useState(0) // extra time earned from ads this attempt
+  const bonusRef = useRef(0)
+  const [bonusUses, setBonusUses] = useState(0)
+  const [stuck, setStuck] = useState(false)
+  const adBusy = useRef(false) // an ad is on screen: the game clock is frozen
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+  const totalMs = () => limitMs + bonusRef.current
+
   // First-game nudge: for players who have never finished a puzzle and never moved, show a pulsing
   // finger on the start dot if they haven't moved ~4 s after reaching the board.
   const nudgeEligible = useRef(!moved() && neverSolved())
@@ -387,7 +412,8 @@ function Game({ puzzle, kind, num, limit, level, streak, todayKey, yesterdayKey,
     if (!running || solved || timeUp) return
     const tick = () => {
       if (startRef.current === null) return
-      const remaining = Math.max(0, limitMs - (performance.now() - startRef.current))
+      if (adBusy.current) return
+      const remaining = Math.max(0, totalMs() - (performance.now() - startRef.current))
       setLeft(remaining)
       if (remaining <= 0) {
         setTimeUp(true)
@@ -400,7 +426,8 @@ function Game({ puzzle, kind, num, limit, level, streak, todayKey, yesterdayKey,
       window.clearInterval(id)
       document.removeEventListener('visibilitychange', tick)
     }
-  }, [running, solved, timeUp, limitMs])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, solved, timeUp, limitMs, bonusMs])
 
   // Android back button closes the Time's up overlay (same as "See the board").
   useEffect(() => {
@@ -409,7 +436,7 @@ function Game({ puzzle, kind, num, limit, level, streak, todayKey, yesterdayKey,
   }, [timeUp, peek])
 
   const remainingNow = () =>
-    !timed ? Infinity : startRef.current === null ? limitMs : Math.max(0, limitMs - (performance.now() - startRef.current))
+    !timed ? Infinity : startRef.current === null ? totalMs() : Math.max(0, totalMs() - (performance.now() - startRef.current))
 
   const noteIndex = useMemo(
     () => (kind === 'daily' ? num : kind === 'level' ? level : Math.floor(Math.random() * NOTES.length)) % NOTES.length,
@@ -469,10 +496,78 @@ function Game({ puzzle, kind, num, limit, level, streak, todayKey, yesterdayKey,
     setRunning(false)
     setTimeUp(false)
     setPeek(false)
+    bonusRef.current = 0
+    setBonusMs(0)
+    setBonusUses(0)
     setLeft(limitMs)
     setMsg('')
     setPath([puzzle.start])
   }
+
+  // "Stuck" = the line has not changed for a while. Resets on every move.
+  useEffect(() => {
+    setStuck(false)
+    if (solved || timeUp || helpOpen) return
+    const id = window.setTimeout(() => setStuck(true), STUCK_MS)
+    return () => window.clearTimeout(id)
+  }, [path, solved, timeUp, helpOpen])
+
+  // Runs one rewarded ad with the game clock frozen. Returns true only if the reward was earned.
+  const runAd = async (): Promise<boolean> => {
+    if (adBusy.current) return false
+    adBusy.current = true
+    const t0 = performance.now()
+    const res = await showRewarded()
+    const dt = performance.now() - t0
+    adBusy.current = false
+    if (!alive.current) return false
+    if (startRef.current !== null) startRef.current += dt // the ad's time does not count against the player
+    if (res === 'rewarded') return true
+    toast(res === 'dismissed' ? 'Watch the whole ad to get the reward.' : 'No ad available right now.')
+    return false
+  }
+
+  // Reward: reveal the next correct move from the reference solution.
+  const watchForHint = async () => {
+    if (!(await runAd())) return
+    const sol = puzzle.solution
+    let k = 0
+    while (k < path.length && k < sol.length && path[k] === sol[k]) k++
+    const wentBack = k < path.length
+    const np = sol.slice(0, Math.min(sol.length, k + 1))
+    onChange(np)
+    toast(wentBack ? 'Back to your last correct dot, plus the next move.' : 'Next move revealed.')
+  }
+
+  // Reward: +30 seconds (also continues a run that just timed out).
+  const watchForTime = async () => {
+    if (!(await runAd())) return
+    const wasUp = timeUp
+    bonusRef.current += BONUS_MS
+    setBonusMs(bonusRef.current)
+    setBonusUses((n) => n + 1)
+    if (wasUp) {
+      startRef.current = performance.now() - (limitMs + bonusRef.current - BONUS_MS)
+      setTimeUp(false)
+      setPeek(false)
+      setRunning(true)
+      setLeft(BONUS_MS)
+      setMsg('')
+    } else {
+      setLeft(remainingNow())
+    }
+    toast('+30 seconds')
+  }
+
+  // Where the ad buttons may show: native app with a preloaded ad, never on the first levels, never once finished.
+  const adEligible = !helpOpen && !solved && !(kind === 'level' && level < ADS_FROM_LEVEL)
+  const adReady = adStatus === 'ready' && adEligible
+  const showHintAd = adReady && !timeUp && stuck && path.length < puzzle.total
+  const timeAdOk = adReady && timed && bonusUses < MAX_BONUS
+  const showTimeAd = timeAdOk && !timeUp && running && left <= 20000
+  const showTimeUpAd = timeAdOk && timeUp
+  // The slot is reserved (not just the buttons) so the board never jumps when a button fades in.
+  const adSlot = !timeUp && !solved && adEligible && adStatus !== 'off'
 
   const dayName = WEEKDAYS[puzzle.weekday]
   const shareText = () => {
@@ -514,6 +609,19 @@ function Game({ puzzle, kind, num, limit, level, streak, todayKey, yesterdayKey,
         )}
       </div>
 
+      {adSlot && (
+        <div className="ad-row" aria-live="polite">
+          <button className={'ghost mini ad-btn' + (showHintAd ? ' on' : '')} onClick={watchForHint} disabled={!showHintAd} tabIndex={showHintAd ? 0 : -1} aria-hidden={!showHintAd}>
+            🎬 <span>Watch ad: next move</span>
+          </button>
+          {timed && (
+            <button className={'ghost mini ad-btn' + (showTimeAd ? ' on' : '')} onClick={watchForTime} disabled={!showTimeAd} tabIndex={showTimeAd ? 0 : -1} aria-hidden={!showTimeAd}>
+              🎬 <span>Watch ad: +30s</span>
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="board-slot">
       <div className={'board-card' + (solved ? ' won' : '')}>
         <Board puzzle={puzzle} path={path} solved={solved} locked={timeUp} bad={bad} onChange={onChange} onBad={onBad} nudge={nudge} onTouch={dismissNudge} />
@@ -532,6 +640,11 @@ function Game({ puzzle, kind, num, limit, level, streak, todayKey, yesterdayKey,
                   See the board
                 </button>
               </div>
+              {showTimeUpAd && (
+                <button className="ghost mini ad-btn on" onClick={watchForTime}>
+                  🎬 <span>Watch ad: +30s and keep going</span>
+                </button>
+              )}
               {kind === 'daily' && <p className="small">Your streak only counts when you solve today's puzzle before time runs out.</p>}
             </div>
           </div>
@@ -544,6 +657,11 @@ function Game({ puzzle, kind, num, limit, level, streak, todayKey, yesterdayKey,
           <button className="primary" onClick={reset}>
             Retry
           </button>
+          {showTimeUpAd && (
+            <button className="ghost" onClick={watchForTime}>
+              🎬 Watch ad: +30s
+            </button>
+          )}
         </div>
       )}
 
@@ -704,3 +822,4 @@ function KolamMark() {
     </svg>
   )
 }
+

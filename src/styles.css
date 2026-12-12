@@ -563,3 +563,20 @@ html.native .board-slot { container-type: size; }
   .status-actions { gap: 4px; }
   .status-actions .mini span { display: none; }
 }
+
+/* ---------- Rewarded-ad buttons (native app only; the row never renders on the web) ---------- */
+.ad-row { display: flex; gap: 8px; justify-content: center; align-items: center; min-height: 38px; margin: 0 0 6px; flex: 0 0 auto; }
+.ad-btn { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 0.8rem; font-weight: 600; opacity: 0; visibility: hidden; transform: translateY(2px); transition: opacity 0.4s, transform 0.4s, visibility 0.4s; border-style: dashed; }
+.ad-btn.on { opacity: 1; visibility: visible; transform: none; }
+.timesup-box .ad-btn { margin-top: 8px; opacity: 1; visibility: visible; transform: none; }
+@media (max-width: 359px) { .ad-btn { font-size: 0.74rem; padding: 4px 8px; } .ad-row { gap: 6px; } }
+@media (prefers-reduced-motion: reduce) { .ad-btn { transition: none; } }
+
+/* ---------- Nothing interactive hides under the bottom banner ----------
+   The banner overlays the bottom of the screen. Besides the page's bottom padding (above), anything that is scrolled into view
+   (e.g. the Next level button after a solve) keeps a margin of banner height + navigation inset. */
+html.native { scroll-padding-bottom: calc(max(8px, env(safe-area-inset-bottom)) + var(--ad-h, 0px) + 12px); }
+html.native .win button, html.native .win .note, html.native .game > .controls button, html.native footer {
+  scroll-margin-bottom: calc(max(8px, env(safe-area-inset-bottom)) + var(--ad-h, 0px) + 16px);
+}
+

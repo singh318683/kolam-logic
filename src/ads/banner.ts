@@ -1,3 +1,4 @@
+import { startRewarded } from './rewarded'
 import { ADMOB_BANNER_ID_ANDROID, ADMOB_TEST_DEVICE_IDS, ADMOB_USE_TEST_IDS } from './admobConfig'
 
 /**
@@ -54,6 +55,8 @@ export async function initBanner(): Promise<void> {
       applyHeight()
     })
     await AdMob.addListener(mod.BannerAdPluginEvents.Loaded, () => {
+      // If the size event was missed, reserve a standard banner height anyway (better a little spare room than an overlap).
+      if (reported <= 0) reported = 60
       loaded = true
       shown = true
       applyHeight()
@@ -79,6 +82,9 @@ export async function initBanner(): Promise<void> {
       console.warn('AdMob consent:', e)
     }
     if (!canRequestAds) return
+
+    // Preload one rewarded ad (opt-in "Watch ad" buttons). Never blocks the banner or play.
+    void startRewarded(mod).catch((e) => console.warn('AdMob rewarded:', e))
 
     await AdMob.showBanner({
       adId: ADMOB_BANNER_ID_ANDROID,
@@ -128,3 +134,5 @@ export function setBannerVisible(visible: boolean): Promise<void> {
   applyHeight()
   return syncVisibility()
 }
+
+

@@ -47,26 +47,34 @@ The Android app is the same web game wrapped with [Capacitor](https://capacitorj
 - The Play Store icon is `store/play-icon-512.png`.
 - Google Play requires new apps and updates to target API 36 or higher (from 31 Aug 2026). This project targets 36.
 - Native-only behaviour (Android back button closes a dialog first, no pinch zoom, no text selection) lives in `src/native.ts` and only turns on inside the app. The website is unchanged.
-- To add AdMob later, add `@capacitor-community/admob` and run `npm run android:sync`.
+- AdMob (banner + rewarded) is already wired in; see the Ads section below.
 
 
-## Ads (banner only)
+## Ads (banner + rewarded)
 
-The Android app shows one **anchored adaptive banner** at the bottom, above the navigation bar. There are no interstitial or rewarded ads. The website stays ad-free.
+The Android app shows one **anchored adaptive banner** at the bottom, above the navigation bar, and one optional **rewarded ad**: a small "🎬 Watch ad" button that appears when a player is stuck ("next move") or low on time ("+30s"). There are no interstitial (between-level) ads. The website stays ad-free.
 
-For now the app uses **Google's official test IDs**, so it only shows test ads.
+Rewarded button rules (src/App.tsx): never on Levels 1-15, never once the puzzle is solved, shown only when an ad has finished preloading, and the reward is granted only after the ad's reward event fired and the ad is closed. Closing early or any load/show failure gives nothing and never blocks play.
 
-**Where to put the real IDs** (before publishing on Google Play):
+**Test IDs vs real IDs.** Both sets live in src/ads/admobConfig.ts, picked by one flag, ADMOB_USE_TEST_IDS. It is **true** while testing on your own phone (Google test ads, no policy risk). The real Kolam Logic IDs are already stored:
 
-1. Banner ad unit ID: src/ads/admobConfig.ts, line ADMOB_BANNER_ID_ANDROID. Set ADMOB_USE_TEST_IDS to false in the same file.
-2. AdMob app ID: the same file, line ADMOB_APP_ID_ANDROID, **and** android/app/src/main/res/values/strings.xml, line admob_app_id (the manifest reads it from there).
+| What | Real ID |
+| --- | --- |
+| AdMob app ID | ca-app-pub-7991398343029209~3576785796 |
+| Banner unit | ca-app-pub-7991398343029209/2347143803 |
+| Rewarded unit | ca-app-pub-7991398343029209/6094817129 |
+
+**The swap, right before the Play release build (two edits):**
+
+1. src/ads/admobConfig.ts: set `ADMOB_USE_TEST_IDS = false`. This switches the banner and rewarded units to the real ones.
+2. android/app/src/main/res/values/strings.xml: change `admob_app_id` to `ca-app-pub-7991398343029209~3576785796`. (The app ID is read by the Android manifest, so it cannot switch at runtime. Keep the test app ID there until release.)
 3. Run npm run android:sync and rebuild.
 
-Never tap real ads on your own device during testing. Add the device to ADMOB_TEST_DEVICE_IDS in src/ads/admobConfig.ts (logcat prints the device ID), or use test IDs.
+Never tap real ads on your own device. If you must run real ad units on your phone, add its device ID to ADMOB_TEST_DEVICE_IDS in src/ads/admobConfig.ts (logcat prints it), or keep ADMOB_USE_TEST_IDS = true.
 
 **Consent:** on start the app runs Google's UMP consent flow and shows the consent form where it is required (for example in the EEA/UK). The banner loads only after that. The consent message itself is created in the AdMob console (Privacy & messaging).
 
-**Behaviour:** the layout reserves exactly the banner's height. If the banner fails to load, the space goes back to 0. The banner is hidden while the How to play tutorial is open.
+**Behaviour:** the layout reserves exactly the banner's height, and anything scrolled into view (for example the Next level button) keeps clear of the banner. If the banner fails to load, the space goes back to 0. The banner is hidden while the How to play tutorial is open.
 
 **Later: app-ads.txt.** Once you have an AdMob publisher ID, put an app-ads.txt file at https://www.ikshana-solutions.com/app-ads.txt containing
 "google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0", and make sure the developer website in the Play listing is ikshana-solutions.com.
@@ -77,3 +85,4 @@ Never tap real ads on your own device during testing. Add the device to ADMOB_TE
 - Data safety: declare that the app (through the AdMob SDK) collects or shares data such as device or other IDs, app interactions and diagnostics, used for advertising.
 - Advertising ID: declare that the app uses the advertising ID (the app requests the AD_ID permission).
 - Target audience: if the app is not meant for children, do not include under-13 age groups, otherwise Families policy applies.
+

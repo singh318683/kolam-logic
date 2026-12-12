@@ -1,6 +1,7 @@
 import { generate, validate, LEVELS, TIME_LIMITS } from '../src/puzzle.ts'
 import { createHash } from 'node:crypto'
-import { MAX_LEVEL, TIPS, WORLDS, WORLD_SIZE, WORLD_TABLE, levelInfo, levelPuzzle } from '../src/levels.ts'
+import { MAX_LEVEL, TIPS, WORLDS, WORLD_SIZE, WORLD_TABLE, computeReseed, levelInfo, levelPuzzle, levelSeed, worldOf } from '../src/levels.ts'
+import { symClass, visibleSig } from '../src/levelSig.ts'
 
 // Every generated puzzle must have a valid solution that satisfies all rules (hamiltonian, hints, waypoints).
 import { adjacent } from '../src/puzzle.ts'
@@ -73,11 +74,12 @@ console.log('ok time limits')
   void prevLimit
   if (maxN > 8) throw new Error('grid larger than 8x8')
   const grids = (a: number, b: number) => new Set(Array.from({ length: b - a + 1 }, (_, i) => levelInfo(a + i).grid))
-  for (const l of [1, 2]) if (levelInfo(l).grid !== '2×2') throw new Error('levels 1-2 are 2x2')
-  for (const l of [3, 4, 5]) if (!['2×3', '3×2'].includes(levelInfo(l).grid)) throw new Error('levels 3-5 are 2x3')
-  for (let l = 6; l <= 15; l++) if (levelInfo(l).grid !== '3×3') throw new Error('levels 6-15 are 3x3')
-  if (![...grids(16, 40)].every((g) => g === '3×3' || g === '4×4') || grids(16, 40).size !== 2) throw new Error('levels 16-40 mix 3x3 and 4x4')
-  if (levelInfo(11).spec.blocked < 1 || levelInfo(16).spec.hints < 1) throw new Error('tutorial mechanics')
+  if (levelInfo(1).grid !== '2×2') throw new Error('level 1 is the only 2x2')
+  for (const l of [2, 3]) if (!['2×3', '3×2'].includes(levelInfo(l).grid)) throw new Error('levels 2-3 are 2x3')
+  for (let l = 4; l <= 30; l++) if (levelInfo(l).grid !== '3×3') throw new Error('levels 4-30 are 3x3')
+  for (let l = 4; l <= 5; l++) if (levelInfo(l).spec.blocked || levelInfo(l).spec.hints) throw new Error('only two plain 3x3 boards exist')
+  if (grids(31, 40).size !== 1 || !grids(31, 40).has('4×4')) throw new Error('levels 31-40 are 4x4')
+  if (levelInfo(6).spec.blocked < 1 || levelInfo(13).spec.hints < 1) throw new Error('tutorial mechanics')
   if (levelInfo(321).spec.waypoints < 1 || levelInfo(320).spec.waypoints !== 0) throw new Error('waypoints start in world 9')
   if (levelInfo(41).limit !== 150 || levelInfo(121).limit !== 90) throw new Error('timer curve')
   if (levelInfo(600).grid !== '8×8') throw new Error('top level should be 8x8')
@@ -86,3 +88,37 @@ console.log('ok time limits')
   if (keys !== 'bigger,blocked,hints,start,strict,timer,waypoints') throw new Error('tips ' + keys)
   console.log('ok', MAX_LEVEL, 'levels in', Date.now() - t1, 'ms; max grid', maxN + 'x' + maxN)
 }
+
+// No two levels may look the same: exact visible board (grid, start dot, blocked dots, golden segments, numbered dots).
+{
+  const first = new Map<string, number>()
+  const classes = new Map<string, number>()
+  const dupes: string[] = []
+  for (let l = 1; l <= MAX_LEVEL; l++) {
+    const p = levelPuzzle(l)
+    if (validate(p, p.solution) !== 'ok') throw new Error('level ' + l + ' unsolvable')
+    const sig = visibleSig(p)
+    if (first.has(sig)) dupes.push('level ' + l + ' looks exactly like level ' + first.get(sig))
+    else first.set(sig, l)
+    // and not any earlier level turned around or mirrored either (all 8 symmetries)
+    const cls = symClass(p)
+    if (classes.has(cls)) dupes.push('level ' + l + ' is level ' + classes.get(cls) + ' rotated or mirrored')
+    else classes.set(cls, l)
+  }
+  if (dupes.length) throw new Error('duplicate-looking levels:\n' + dupes.join('\n'))
+  // the stored attempt table must be exactly what the generator computes (otherwise re-run scripts/gen-reseed.ts)
+  const table = computeReseed()
+  for (let l = 1; l <= MAX_LEVEL; l++) {
+    if (levelPuzzle(l).seed !== levelSeed(l, table[l] ?? 0)) throw new Error('RESEED table is stale at level ' + l + ': run node --experimental-strip-types scripts/gen-reseed.ts')
+  }
+  // World 1 explicitly (the tutorial world): all 40 boards are different, none is plain 3x3 after level 7
+  const w1 = new Set<string>()
+  for (let l = 1; l <= WORLD_SIZE; l++) w1.add(visibleSig(levelPuzzle(l)))
+  if (w1.size !== WORLD_SIZE) throw new Error('World 1 has duplicate boards')
+  if (classes.size !== MAX_LEVEL) throw new Error('expected ' + MAX_LEVEL + ' different boards, got ' + classes.size)
+  void worldOf
+  console.log('ok all', MAX_LEVEL, 'levels are all different boards (0 duplicates, rotations and mirrors counted as the same)')
+}
+
+
+
