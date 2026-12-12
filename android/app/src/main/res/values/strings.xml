@@ -4,4 +4,6 @@
     <string name="title_activity_main">Kolam Logic</string>
     <string name="package_name">com.ikshana.kolamlogic</string>
     <string name="custom_url_scheme">com.ikshana.kolamlogic</string>
+    <!-- AdMob APP ID (Android). Google TEST app ID for now; replace with your real AdMob app ID before publishing. -->
+    <string name="admob_app_id">ca-app-pub-3940256099942544~3347511713</string>
 </resources>

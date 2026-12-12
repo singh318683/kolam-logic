@@ -420,3 +420,34 @@ html.vv-short .rules-toggle { margin-top: 8px; padding: 6px 16px; }
 /* Inside the Android app (class set by native.ts): no text selection, long-press callouts or bounce. */
 html.native, html.native body { overscroll-behavior: none; touch-action: manipulation; }
 html.native * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* ---------- Native app banner ad (Android) ----------
+   --ad-h is the banner's height in CSS px, set by src/ads/banner.ts (0 when no banner is shown).
+   The native banner sits above the system navigation bar, which the safe-area padding already covers. */
+:root { --ad-h: 0px; }
+html.native .app { padding-bottom: calc(max(8px, env(safe-area-inset-bottom)) + var(--ad-h, 0px)); }
+html.native .app:has(.win), html.native .app:has(.game > .controls:not(.below-controls)) {
+  min-height: calc(var(--vvh, 100dvh) - var(--ad-h, 0px));
+}
+html.native .toast { bottom: calc(28px + var(--ad-h, 0px)); }
+
+/* Native app with a banner: the solved / peek layout sizes the board from the viewport, so subtract the banner. */
+@media (max-width: 699px) {
+  html.native .app:has(.win) .board-slot, html.native .app:has(.game > .controls:not(.below-controls)) .board-slot {
+    height: min(calc(100vw - 24px), calc((var(--vvh, 100dvh) - var(--ad-h, 0px)) * 0.62), max(150px, calc(var(--vvh, 100dvh) - var(--ad-h, 0px) - 330px)));
+  }
+}
+/* Native app: when the board gets small (small phones, banner showing) keep the Time's up box compact so its buttons fit. */
+html.native .board-slot { container-type: size; }
+@container (max-height: 330px) {
+  html.native .timesup { padding: 6px; }
+  html.native .timesup-box { padding: 10px 14px; }
+  html.native .timesup-box h2 { font-size: 1.3rem; margin-bottom: 2px; }
+  html.native .timesup-box p { margin: 2px 0; font-size: 0.86rem; }
+  html.native .timesup-box .controls { margin-top: 6px; gap: 6px; }
+  html.native .timesup-box .controls button { padding: 7px 14px; }
+}
+@container (max-height: 230px) {
+  html.native .timesup-box p.small { display: none; }
+  html.native .timesup-box h2 { font-size: 1.15rem; }
+}

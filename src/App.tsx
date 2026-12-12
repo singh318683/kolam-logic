@@ -5,6 +5,7 @@ import { LEVELS, TIME_LIMITS, WEEKDAYS, generate, validate, type Puzzle } from '
 import { addDays, dateKey, loadDaily, loadStats, markMoved, markSeen, moved, puzzleNumber, recordDaily, seen, type Stats } from './storage'
 import Demo from './Demo'
 import { registerBack } from './backStack'
+import { setBannerVisible } from './ads/banner'
 
 type Mode = 'daily' | 'practice'
 type Kind = 'daily' | 'preview' | 'practice'
@@ -64,6 +65,11 @@ export default function App() {
   const [stats, setStats] = useState<Stats>(() => loadStats(todayKey, yesterdayKey))
   const [help, setHelp] = useState(() => !seen())
   const [toast, setToast] = useState('')
+
+  // Native app: hide the bottom banner while the How to play tutorial is open.
+  useEffect(() => {
+    void setBannerVisible(!help)
+  }, [help])
 
   const kind: Kind = mode === 'daily' ? (weekday === todayWd ? 'daily' : 'preview') : 'practice'
 

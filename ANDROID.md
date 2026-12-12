@@ -6,7 +6,7 @@ The Android app is the same web game wrapped with [Capacitor](https://capacitorj
 - Package id (appId): **com.ikshana.kolamlogic**
 - Version: **1.0.0** (versionCode **1**)
 - minSdk **26** (Android 8.0), targetSdk **36**, compileSdk **37**
-- Portrait only. No ads yet (AdMob comes later).
+- Portrait only. Banner ads only (test IDs for now), see Ads below.
 
 ## Open and run it (Windows)
 
@@ -48,3 +48,32 @@ The Android app is the same web game wrapped with [Capacitor](https://capacitorj
 - Google Play requires new apps and updates to target API 36 or higher (from 31 Aug 2026). This project targets 36.
 - Native-only behaviour (Android back button closes a dialog first, no pinch zoom, no text selection) lives in `src/native.ts` and only turns on inside the app. The website is unchanged.
 - To add AdMob later, add `@capacitor-community/admob` and run `npm run android:sync`.
+
+
+## Ads (banner only)
+
+The Android app shows one **anchored adaptive banner** at the bottom, above the navigation bar. There are no interstitial or rewarded ads. The website stays ad-free.
+
+For now the app uses **Google's official test IDs**, so it only shows test ads.
+
+**Where to put the real IDs** (before publishing on Google Play):
+
+1. Banner ad unit ID: src/ads/admobConfig.ts, line ADMOB_BANNER_ID_ANDROID. Set ADMOB_USE_TEST_IDS to false in the same file.
+2. AdMob app ID: the same file, line ADMOB_APP_ID_ANDROID, **and** android/app/src/main/res/values/strings.xml, line admob_app_id (the manifest reads it from there).
+3. Run npm run android:sync and rebuild.
+
+Never tap real ads on your own device during testing. Add the device to ADMOB_TEST_DEVICE_IDS in src/ads/admobConfig.ts (logcat prints the device ID), or use test IDs.
+
+**Consent:** on start the app runs Google's UMP consent flow and shows the consent form where it is required (for example in the EEA/UK). The banner loads only after that. The consent message itself is created in the AdMob console (Privacy & messaging).
+
+**Behaviour:** the layout reserves exactly the banner's height. If the banner fails to load, the space goes back to 0. The banner is hidden while the How to play tutorial is open.
+
+**Later: app-ads.txt.** Once you have an AdMob publisher ID, put an app-ads.txt file at https://www.ikshana-solutions.com/app-ads.txt containing
+"google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0", and make sure the developer website in the Play listing is ikshana-solutions.com.
+
+**Play Console declarations to update** when the app contains ads:
+
+- App content > Ads: answer "Yes, my app contains ads".
+- Data safety: declare that the app (through the AdMob SDK) collects or shares data such as device or other IDs, app interactions and diagnostics, used for advertising.
+- Advertising ID: declare that the app uses the advertising ID (the app requests the AD_ID permission).
+- Target audience: if the app is not meant for children, do not include under-13 age groups, otherwise Families policy applies.
