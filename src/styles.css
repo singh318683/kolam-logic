@@ -416,3 +416,7 @@ html.vv-short .rules-toggle { margin-top: 8px; padding: 6px 16px; }
 @media (prefers-reduced-motion: reduce) {
   .nudge .finger-touch { animation: none; }
 }
+
+/* Inside the Android app (class set by native.ts): no text selection, long-press callouts or bounce. */
+html.native, html.native body { overscroll-behavior: none; touch-action: manipulation; }
+html.native * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

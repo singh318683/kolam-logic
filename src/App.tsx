@@ -4,6 +4,7 @@ import { NOTES } from './notes'
 import { LEVELS, TIME_LIMITS, WEEKDAYS, generate, validate, type Puzzle } from './puzzle'
 import { addDays, dateKey, loadDaily, loadStats, markMoved, markSeen, moved, puzzleNumber, recordDaily, seen, type Stats } from './storage'
 import Demo from './Demo'
+import { registerBack } from './backStack'
 
 type Mode = 'daily' | 'practice'
 type Kind = 'daily' | 'preview' | 'practice'
@@ -292,6 +293,12 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
     }
   }, [running, solved, timeUp, limitMs])
 
+  // Android back button closes the Time's up overlay (same as "See the board").
+  useEffect(() => {
+    if (!timeUp || peek) return
+    return registerBack(() => setPeek(true))
+  }, [timeUp, peek])
+
   const remainingNow = () =>
     startRef.current === null ? limitMs : Math.max(0, limitMs - (performance.now() - startRef.current))
 
@@ -468,6 +475,7 @@ function Game({ puzzle, kind, num, todayKey, yesterdayKey, onStats, toast, onPra
 
 function HowTo({ onClose }: { onClose: () => void }) {
   const [rules, setRules] = useState(false)
+  useEffect(() => registerBack(onClose), [onClose])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
