@@ -312,7 +312,7 @@ export default function App() {
 
       <footer>
         <p>
-          Kolam Logic · a daily path puzzle by <a href="https://www.ikshana-solutions.com" target="_blank" rel="noreferrer">Ikshana Solutions</a>
+          Kolam Logic · a daily path puzzle by <a href="https://www.ikshana-solutions.com" target="_blank" rel="noreferrer">Ikshana Solutions</a> · <a href="/privacy.html" target="_blank" rel="noreferrer">Privacy</a>
         </p>
         <p className="small">Best streak {stats.best} · Solved {stats.total}</p>
       </footer>
@@ -796,6 +796,7 @@ function HowTo({ onClose }: { onClose: () => void }) {
           <p>
             Play <b>Levels</b> to start with tiny grids and grow, 600 levels in 15 worlds. <b>Today</b> has a new puzzle every day that gets harder through the week, from a little 4×4 on Monday to a big 8×8 on Sunday. Solve any puzzle and your line blooms into a kolam, and solving one each day keeps your 🪔 streak going. Use <b>Practice</b> for extra puzzles at any level.
           </p>
+            <p className="small"><a href="/privacy.html" target="_blank" rel="noreferrer">Privacy policy</a></p>
           </div>
         </div>
         <div className="modal-foot">
