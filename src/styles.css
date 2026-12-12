@@ -451,3 +451,36 @@ html.native .board-slot { container-type: size; }
   html.native .timesup-box p.small { display: none; }
   html.native .timesup-box h2 { font-size: 1.15rem; }
 }
+
+/* ---------- Intro screen (every launch, about 2 s) ---------- */
+.intro {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  background:
+    radial-gradient(circle at 50% 38%, #7a1830 0%, transparent 55%),
+    radial-gradient(circle at 100% 100%, #5a1030 0%, transparent 45%),
+    #2a0812;
+  color: #fff3dc; text-align: center; cursor: pointer;
+  animation: intro-in 0.3s ease-out both;
+  overflow: hidden; touch-action: manipulation;
+}
+.intro.leaving { animation: intro-out 0.3s ease-in both; pointer-events: none; }
+@keyframes intro-in { from { opacity: 0 } to { opacity: 1 } }
+@keyframes intro-out { from { opacity: 1 } to { opacity: 0 } }
+.intro-inner { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 360px; margin: auto 0; }
+.intro-art { width: clamp(96px, 30vw, 150px); height: clamp(96px, 30vw, 150px); filter: drop-shadow(0 8px 24px rgba(0,0,0,0.45)); }
+.intro-title { margin: 4px 0 2px; font-family: Georgia, 'Times New Roman', serif; font-size: clamp(2rem, 9vw, 2.8rem); color: #ffb703; letter-spacing: 0.01em; }
+.intro-text { margin: 0; font-size: clamp(0.92rem, 4vw, 1.05rem); line-height: 1.45; color: #fff3dc; }
+.intro-logic { color: #fff3dc; }
+.intro-logic b { color: #ffb703; }
+.intro-by { margin: 0 0 26px; font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; color: #e6cbc2; }
+.intro-skip { position: absolute; bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px)); left: 0; right: 0; margin: 0; font-size: 0.75rem; color: #d9b9b0; }
+@media (max-height: 520px) {
+  .intro-inner { gap: 6px; }
+  .intro-art { width: 84px; height: 84px; }
+  .intro-skip { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro, .intro.leaving { animation: none; }
+}

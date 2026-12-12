@@ -6,6 +6,7 @@ import { addDays, dateKey, loadDaily, loadStats, markMoved, markSeen, moved, puz
 import Demo from './Demo'
 import { registerBack } from './backStack'
 import { setBannerVisible } from './ads/banner'
+import Intro from './Intro'
 
 type Mode = 'daily' | 'practice'
 type Kind = 'daily' | 'preview' | 'practice'
@@ -65,11 +66,21 @@ export default function App() {
   const [stats, setStats] = useState<Stats>(() => loadStats(todayKey, yesterdayKey))
   const [help, setHelp] = useState(() => !seen())
   const [toast, setToast] = useState('')
+  // Intro screen on every launch/page load; the tutorial waits until it is gone.
+  const [intro, setIntro] = useState(true)
+  const appRef = useRef<HTMLDivElement>(null)
+  // While the intro is up, the game underneath cannot be touched, focused or reached by keys.
+  useEffect(() => {
+    const el = appRef.current
+    if (!el) return
+    if (intro) el.setAttribute('inert', '')
+    else el.removeAttribute('inert')
+  }, [intro])
 
   // Native app: hide the bottom banner while the How to play tutorial is open.
   useEffect(() => {
-    void setBannerVisible(!help)
-  }, [help])
+    void setBannerVisible(!help && !intro)
+  }, [help, intro])
 
   const kind: Kind = mode === 'daily' ? (weekday === todayWd ? 'daily' : 'preview') : 'practice'
 
@@ -124,7 +135,8 @@ export default function App() {
   const level = LEVELS[weekday]
 
   return (
-    <div className="app">
+    <>
+    <div className="app" ref={appRef}>
       <header className="top">
         <div className="brand">
           <KolamMark />
@@ -205,7 +217,7 @@ export default function App() {
           setMode('daily')
           setWeekday(todayWd)
         }}
-        helpOpen={help}
+        helpOpen={help || intro}
       />
 
       <footer>
@@ -215,9 +227,11 @@ export default function App() {
         <p className="small">Best streak {stats.best} · Solved {stats.total}</p>
       </footer>
 
-      {help && <HowTo onClose={closeHelp} />}
+      {help && !intro && <HowTo onClose={closeHelp} />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
+      {intro && <Intro onDone={() => setIntro(false)} />}
+    </>
   )
 }
 
